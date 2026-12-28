@@ -14,9 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: "Hosted macOS label (macos-26-intel = x86_64 Xcode 26.6; macos-26/macos-latest = arm64 Xcode 26.6)"
+        description: "Hosted macOS label (macos-26-intel/macos-26/macos-latest = Xcode 26.6; macos-15/macos-15-intel/macos-14 = older images, used for capacity probing; build-kernel will warn if Xcode < 26)"
         type: choice
-        options: [macos-26-intel, macos-26, macos-latest]
+        options: [macos-26-intel, macos-26, macos-latest, macos-15, macos-15-intel, macos-14]
         default: macos-26-intel
       skip_kernel:
         description: "Only run defconfig + dtc (skip unixnu fetch / build kernel)"
@@ -96,13 +96,25 @@ jobs:
         with:
           path: repo
 
-      - name: Select Xcode
+      - name: Early check (host, OS, Xcode, SDK)
         run: |
-          xcodebuild -version || true
+          echo "=== early-check $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
+          echo "runner label: ${{ inputs.runner || 'macos-26-intel' }}"
+          echo "uname: $(uname -a)"
+          echo "sw_vers: $(sw_vers -productVersion) ($(sw_vers -buildVersion))"
+          echo "cpus: $(sysctl -n hw.ncpu)  mem_gb: $(( $(sysctl -n hw.memsize) / 1073741824 ))"
+          echo "installed Xcode: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' ')"
+          echo "xcodebuild: $(xcodebuild -version 2>&1 | tr '\n' ' ')"
+          echo "iphoneos SDK: $(xcrun --sdk iphoneos --show-sdk-version 2>&1 || true)"
           if [ -d /Applications/Xcode_26.6.app/Contents/Developer ]; then
             echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+            echo "XCODE_HAS_26=1" >> "$GITHUB_ENV"
+            echo "Xcode_26.6 present: yes"
+          else
+            echo "XCODE_HAS_26=0" >> "$GITHUB_ENV"
+            echo "::warning::Xcode_26.6 not installed on this image; SDK may be too old for iOS 27 profile"
           fi
-          echo "host $(uname -m), $(sysctl -n hw.ncpu) cpus, $(sw_vers -productVersion)"
+          xcodebuild -version || true
           xcrun --sdk iphoneos --show-sdk-version || true
 
       - name: Setup Python 3.12
