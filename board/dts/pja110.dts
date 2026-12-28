@@ -32,12 +32,15 @@
         status = "okay";
     };
 
-    // [U] Placeholder RAM node. 24 GiB total; the live ABL FDT /memory/reg
-    // node overrides this at runtime (see docs/ram-24gb-target.md). The reg
-    // below keeps the reference 2 GiB window only so the ADT builds.
+    // [U] 24 GiB RAM node (2026-12-29 按用户确认的 24GB SKU 改). 手机实测
+    // ro.oplus.memory.size=24, MemTotal=23645824 kB (22.55 GiB 可用),
+    // /proc/zoneinfo Normal 区 start_pfn=0x80000 (0x80000000), present
+    // 6189984 页 (23.61 GiB)。仍为占位推导值：reg = <addr_hi addr_lo
+    // size_hi size_lo> = 0x80000000 + 0x6_00000000 (24 GiB)；首启/UEFI
+    // 阶段以 live ABL FDT /memory/reg 为准再校正 (docs/ram-24gb-target.md)。
     memory@80000000 {
         device_type = "memory";
-        reg = <0 0x80000000 0 0x80000000>;
+        reg = <0x0 0x80000000 0x6 0x00000000>;
     };
 
     reserved-memory {
