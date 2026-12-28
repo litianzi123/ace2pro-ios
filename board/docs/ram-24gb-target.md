@@ -1,5 +1,26 @@
 # 24 GiB RAM target for PJA110
 
+## 2026-12-29 00:55 CST 更新（24GB SKU 已确认）
+
+- 用户确认本机为 **24GB RAM 版**。手机只读 adb 实测（ColorOS 16.0.5.1301）：
+  - `getprop ro.oplus.memory.size` = `24`
+  - `/proc/meminfo` MemTotal = `23645824 kB`（22.55 GiB 可用，24 GB 公称）
+  - `/proc/zoneinfo` Node 0 / zone Normal：`start_pfn = 0x80000`（0x80000000）、
+    `spanned = 14155776` 页（54 GiB 跨度，含空洞）、`present = 6189984` 页（23.61 GiB）
+- UniXNU 上游核心 **没有** `ram=` 参数；`ram=all/8gb/12gb/16gb` 是 sheng 板级
+  `package.yml`/`package.sh` 的 UEFI 内存图分档（`SHENG_RAM_GB` → EDK2 `-D`），
+  内存规格由三处决定：UEFI memory map + `[payload] dram_size` + `[payload.adt] owned_memory_size`
+  （+ DT `/memory/reg`）。24 GiB 档上游没有现成实现。
+- 本轮已改：
+  - `dts/pja110.dts` `memory@80000000` reg 由 2 GiB 占位 `<0 0x80000000 0 0x80000000>`
+    改为 24 GiB：`<0x0 0x80000000 0x6 0x00000000>`（0x80000000 起 24 GiB；仍标 [U]，
+    以 live ABL FDT `/memory/reg` 为准）。
+  - `board.toml` 的 `dram_size = 0x600000000` 已对上 24 GiB；
+    `owned_memory_size = 0x180000000`（6 GiB）仍是占位，等 UEFI 内存图出来后重定。
+- 仍缺：PJA110 Mu-Silicium UEFI 的 24 GiB memory map（`pja110Pkg` 未建，上游
+  `astonPkg` 只有 8/12/16 GiB 档且 `SHENG_RAM_GB` 是 sheng 专名）；`kern.maxvnodes`
+  需按最终 owned window 重算。详见 `D:\Ace2Pro_iOS\docs\15-引导安装包与验收目标-20261229.md`。
+
 PJA110 ships 24 GiB RAM (measured [06a]). The reference kalama boards (sheng,
 aston) only define 8/12/16 GiB UEFI memory-map targets. This note lists every
 place the 24 GiB target has to be wired, mirroring the sheng scheme, and marks
