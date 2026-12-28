@@ -1,0 +1,247 @@
+schema_version = 2
+
+# =============================================================================
+# UniXNU-pja110 — OnePlus Ace 2 Pro (PJA110), Qualcomm SM8550-AB, Adreno 740.
+# iOS route skeleton derived from repos/xigua (UniXNU-xigua, the PJA110 WIP) and
+# referenced against repos/UniXNU-sheng (kalama reference board) and
+# repos/UniXNU-aston. This file is a minimal reviewable bring-up skeleton:
+# no board object here has run on PJA110 hardware; anything not physically
+# verified on the phone is marked [U] in the source notes below.
+#
+# Source tags used in the inline comments:
+#   [06a]  live on-phone probe / measured against the running Android tree
+#          (PJA110 live devicetree and driver probes, 2026-12 bring-up)
+#   [06d]  extracted from the stock oplus dtsi under
+#          repos/oneplus-oss-pja110/mirror/sm8550_b_16.0.0_ace_2_pro/
+#          (tp/xigua-oplus-tp-22851.dtsi, oplus_chg/oplus-chg-22851.dtsi)
+#   [06g]  stock kalama common dtsi / vendor board data, pending real-device
+#          GPT, panel and peripheral recheck on the PJA110 unit
+#   [ref]  inherited from the reference board (sheng / aston) and NOT yet
+#          verified on PJA110
+#
+# Hardware facts (verified at bring-up, [06a]/[06d] unless noted):
+#   SoC      SM8550-AB (kalama), Adreno 740                          [06a]
+#   RAM      24 GiB (the 24gb target; see docs/ram-24gb-target.md)       [06a]
+#   Storage  UFS 4.0, 1 TiB                                              [06a]
+#   Panel    AA536-P-3-A0001, 1240x2772, 120 Hz, DSC 1.1, cmd mode       [06a]
+#   Touch    Synaptics S3910 TouchComm v2, SPI QUP1 SE4 @19 MHz          [06d]
+#            IRQ gpio25 / reset gpio24 / AVDD gpio10, fw AA536, 16x36,
+#            panel coords 19840x44352 (display coords 1240x2772)
+#   WLAN/BT  Qualcomm WCN7850 (kiwi), PCIe 0000:01:00.0 + UART            [06a]
+#   PMIC     pm8550 / pm8550b / pm8550vs / pm8550ve_f / pmk8550 / pm8010 [06g]
+#   Charger  SC8517 master (I2C SE12 @0x69, irq gpio9) + SC2201 (UFCS)   [06d]
+#            + TPS6128xD boost (hub i2c2 @0x75)
+#   Gauge    TI BQ27541 (I2C SE8 @0x55)                                  [06d]
+#   Audio    WCD938x codec + 2x NXP tfa98xx (@0x34/@0x35, I2C SE6,       [06a]
+#            reset gpio50 / gpio173)
+#   Hall     dual MXM1120: up @0x0D irq gpio14, down @0x0C irq gpio17    [06d]
+#            (I2C SE9)
+#   Haptics  luxun LRA driven off PM8550B hv-haptics                     [06d]
+#   NFC      STMicro SN110T                                              [06a]
+#   IR       kookong, SPI SE11                                            [06a]
+#   Cameras  4 lanes: main csiphy2 / ultrawide csiphy4 / tele csiphy3 /  [06a]
+#            front csiphy1; OIS bu63169
+# =============================================================================
+
+[board]
+name = "pja110"
+soc = "SM8550"
+description = "OnePlus Ace 2 Pro PJA110 (SM8550-AB, 24 GiB, UFS4.0 1 TiB)"
+# The shared scripts/drivers still address the kalama reference kit by its
+# upstream name "sheng" (as aston does). This board's own name is pja110.
+kit = "sheng"
+soc_source = "sm8550"
+os_profile = "ios-27.0.1-24A446"
+
+[arch]
+# 16 KiB CPU pages + 4 KiB GPU hybrid mode, as the reference kalama boards.
+# CONFIG_XNU_ARM64_16K_PAGES is set in configs/pja110_ios27_defconfig. [ref]
+page_size = 16384
+
+# -----------------------------------------------------------------------------
+# Android userdata carving for the iOS volume.
+# dual_sys plan-32g: the iOS partition is carved from the end of Android's
+# userdata (32 GiB window), the same scheme as aston/xigua.
+# [U] PJA110 has no `unixnu` partition yet; the LBA range below is a PLACEHOLDER
+# copied from aston and MUST be rechecked against the real PJA110 GPT before
+# any write. No block may be touched until the on-phone GPT is dumped and the
+# userdata tail is confirmed (see README "Pending real-device items").
+[userdata]
+partition = "unixnu"
+first_lba = 115424000          # [U] placeholder — recheck against live GPT
+last_lba = 123812607           # [U] placeholder — recheck against live GPT
+lba_bytes = 4096
+
+[kernel]
+defconfig = "pja110_ios27_defconfig"
+config_fragments = ["arch:configs/common.config", "os:configs/ios.config"]
+patch_series = ["arch:patches/xnu/series", "soc:patches/xnu-12377/series", "os:patches/xnu/series", "device:patches/xnu-12377/series"]
+
+# Archive chain inherited from xigua (aston chain). Component names and
+# archives are kept as-is for the reviewable skeleton; PJA110-specific board
+# objects are not compiled here yet.
+archives = [
+  "prepare-aston-ramblock.py",
+  # Before any storage step: component:ShengUfs runs build-sheng-source-storage.py without --policy-dir.
+  "stage-aston-root-policies.py scripts/policies/ios-27.0.1-24A446",
+  "build-corecrypto-14.py",
+  "build-corecrypto-14.py --namespace",
+  "component:ArmDTPlatform",
+  "component:ArmCpu",
+  "build-libpthread-kernel.py",
+  "component:ShengUfs",
+  "build-sheng-source-storage.py --policy-dir scripts/policies/ios-27.0.1-24A446",
+  "component:RamBlock",
+  "component:Adreno740",
+  "fetch-sheng-dts.py",
+  "fetch-adreno-inputs.py",
+  "prepare-sheng-gmu.py",
+  "prepare-sheng-gpu-smmu.py",
+  "prepare-sheng-gmu-votes.py",
+  "build-adreno740-kits.py",
+  # The IOAcceleratorES ABI of this kernelcache, before the accelerator builder seeds the iPad record.
+  "stage-aston-accelerator-abi.py",
+  "build-adreno740-accelerator.py",
+  "component:AppleKeyStoreState",
+  "build-gop-legacy-display-27.py",
+  "build-fileset-release-reference.py --tree . --lto",
+]
+
+[kernel.prelink]
+# Reference roots list, inherited from xigua/aston (the iPhone17,2 fileset).
+roots = [
+  "com.apple.AppleFSCompression.AppleFSCompressionTypeZlib", "com.apple.driver.AppleARMPlatform", "com.apple.driver.AppleARMWatchdogTimer",
+  "com.apple.driver.AppleAudioClockLibs", "com.apple.driver.AppleEffaceableStorage", "com.apple.driver.AppleIISController",
+  "com.apple.driver.AppleM2ScalerCSCDriver", "com.apple.driver.AppleMobileFileIntegrity", "com.apple.driver.ApplePMGR",
+  "com.apple.driver.IODARTFamily", "com.apple.filesystems.apfs", "com.apple.iokit.CoreAnalyticsFamily", "com.apple.iokit.IOAVFamily",
+  "com.apple.iokit.IOAudio2Family", "com.apple.iokit.IOCECFamily", "com.apple.iokit.IOCryptoAcceleratorFamily",
+  "com.apple.iokit.IOGPUFamily", "com.apple.iokit.IOHDCPFamily", "com.apple.iokit.IOMobileGraphicsFamily",
+  "com.apple.iokit.IOReportFamily", "com.apple.iokit.IOSlowAdaptiveClockingFamily", "com.apple.iokit.IOStorageFamily",
+  "com.apple.iokit.IOSurface", "com.apple.kec.Libm", "com.apple.kec.corecrypto", "com.apple.kext.AppleMatch", "com.apple.kext.CoreTrust",
+  "com.apple.security.AppleImage4", "com.apple.security.sandbox", "com.apple.iokit.IOHIDFamily",
+  "com.apple.iokit.IOUSBDeviceFamily", "com.apple.driver.AppleUSBXDCI", "com.apple.driver.AppleUSBDeviceMux",
+  "com.apple.iokit.IOUSBHostFamily", "com.apple.driver.usb.AppleUSBXHCI", "com.apple.driver.usb.AppleUSBHub",
+  "com.apple.driver.usb.AppleUSBHostCompositeDevice", "com.apple.driver.usb.IOUSBHostHIDDevice", "com.apple.iokit.IOUSBMassStorageDriver",
+  "com.apple.iokit.IOSCSIArchitectureModelFamily", "com.apple.iokit.IOSCSIBlockCommandsDevice",
+  "!com.apple.driver.AppleOnboardSerial", "!com.apple.driver.AppleSMC",
+]
+
+[firmware]
+# Mu-Silicium UEFI for pja110 is not staged locally yet. The reference Mu
+# build (aston/sheng) is the placeholder. The 24 GiB RAM memory-map target is
+# described in docs/ram-24gb-target.md; local tree has no UEFI sources, so no
+# line numbers are claimed here. [U]
+config = "pja110"
+dsc = "Platforms/OnePlus/pja110Pkg/pja110.dsc"
+fd = "Build/pja110Pkg/{target}_CLANGPDB/FV/SILICIUM_UEFI.fd"
+
+[payload]
+volume = "PJA110ESP"
+size_mib = 176
+root_policies = "{tree}/build/sheng-source-storage/root-policies.bin"
+loader = "firmware"
+title = "iOS"
+# 24 GiB physical RAM. 0x600000000 = 24 GiB. This is the placeholder for the
+# 24gb target; the live ABL FDT /memory/reg node is the source of truth at
+# runtime (see docs/ram-24gb-target.md). [06a] total / [U] final regs
+dram_size = "0x600000000"
+skip_setup_tool = "scripts/seed-data-skip-setup.py"
+panic_screen = true
+# Boot arguments inherit the aston stage-A bring-up set (CPU display, touch,
+# keys, storage, battery, DSP). PJA110 peripherals below are not ported yet.
+kernel_args = [
+  "-v", "serial=3", "debug=0x14e", "kt_fixed_zones=120", "-no_slto_panic", "use_contiguous_hint=0",
+  "native-source-storage=1", "native-ufs-root=1",
+  "offline-mobile-graphics-load=1", "offline-mobile-graphics-client=1", "offline-legacy-register=1", "offline-legacy-gop=1",
+  "offline-legacy-unit-scale=3", "offline-legacy-pm=1", "offline-legacy-validate=1", "offline-legacy-transfer=1",
+  "offline-legacy-cpu-present=1", "offline-legacy-phase=4", "offline-key-events=1",
+  "sheng-aks=1", "offline-hid-input=1", "offline-hid-home=1",
+  "sheng-touch=4", "sheng-touch-hid=1", "sheng-buttons=1", "sheng-log=1",
+  "smp=1", "armcpu-spi-ipi=1", "armcpu-self-ipi=1", "armcpu-edge=1", "sheng-data-persist=2", "sheng-cpufreq=4",
+  "sheng-cpufreq-boost-ms=80", "sheng-cpufreq-frame-ms=0",
+  "sheng-gpu-power=9", "sheng-gpu-metal=1", "sheng-fb-gpu=1", "fb-gpu=1", "fb-bgra=1", "sheng-gpu-dcvs=1", "gpu-addon=1",
+  "sheng-battery=2", "sheng-adsp=2",
+  "sheng-backlight=2",
+  "sheng-wifi=5",
+  "no-lc=1", "vsync=60", "vsync-fixed=1", "sheng-disable-watchdogd=1", "sheng-lite=1",
+]
+
+[payload.runtime]
+tool = "scripts/build-boot-runtime.py"
+target = "ios27"
+build = "24A446"
+data_gib = 14
+skip_setup = true
+trust_components = ["StaticTrustCache", "Cryptex1,SystemTrustCache", "Cryptex1,AppTrustCache"]
+wallpapers = []
+gpu_addon = true
+overlay_tool = "scripts/aston-runtime-overlays.py"
+wifi_tool = "scripts/build-wifi-userspace.py"
+wifi_target = "ios27"
+wifi_launchd_cache = true
+wifi_bin_prefix = "wifi-bin"
+launchd_job_device_tree = ["com.apple.spaceattributiond"]
+
+[payload.runtime.launchd_job_environment."com.apple.iconservices.iconservicesagent"]
+FORCE_SOFTWARE_RENDERER = "0"
+CI_ENABLE_METAL_GPU = "0"
+
+[payload.install]
+title = "Install and boot"
+confirm = "ERASE all iOS user data and install again?"
+confirm_titles = ["Erase Data, skip Hello, boot", "Erase Data, show Hello, boot"]
+confirm_args = ["data-reset=1", "data-reset=2"]
+
+[payload.adt]
+chip_id = "8142"
+# [U] 6 GiB bootstrap window placeholder (same as aston macOS reference); the
+# real owned window and excluded ranges follow the live ABL FDT /memory/reg
+# once the 24gb target is wired (docs/ram-24gb-target.md).
+owned_memory_size = "0x180000000"
+packed_data_ramdisk = true
+persistent_data = true
+unique_chip_id = "required"
+
+[bootimg]
+# [U] placeholder: the pja110 Mu-Silicium firmware DTB is not staged locally.
+dtb = "../Ace3-UniXNU/out/phone/firmware.dtb"
+dtb_node = [{ path = "/reserved-memory/splash_region", props = [{ name = "label", type = "s", value = "cont_splash_region" }, { name = "reg", type = "x", value = ["0x0", "0xb8000000", "0x0", "0x2b00000"] }] }]
+
+[device_tree]
+source = "device:dts/pja110.dts"
+include_dirs = ["soc:dts"]
+
+[components]
+include = ["ArmDTPlatform", "ArmCpu", "XnuPrelink", "DarwinBoot", "ShengPreflight", "ShengUfs", "RamBlock", "GopFramebuffer", "AppleKeyStoreState", "Adreno740", "AdrenoMetal"]
+
+[adt.product.string]
+artwork-display-gamut = "sRGB"
+
+[adt.product.u32]
+thin-bezel = 1
+
+[adt.defaults.u32]
+sleep-disabled = 1
+vmm-present = 1
+# memory/64K + 1024 for the owned 4864 MiB reference value; revisit for the
+# 24 GiB window once owned_memory_size is finalized. [U]
+"kern.maxvnodes" = 78848
+
+[adt.chosen.u32]
+kernel-ctrr-to-be-enabled = 0
+
+[adt.buttons.string]
+compatible = "buttons"
+device_type = "buttons"
+
+[adt.buttons.strings]
+button-names = ["hold", "voldown", "volup"]
+
+[adt.buttons.u32]
+home-button-type = 2
+
+[package]
+unixnu = "../UniXNU"
+
+[package.defconfig]
+"ios-27.0.1-24A446" = "pja110_ios27_defconfig"

@@ -1,0 +1,35 @@
+schema_version = 1
+
+[device]
+name = "pja110"
+soc = "SM8550"
+os_profile = "ios-27.0.1-24A446"
+summary = "OnePlus Ace 2 Pro PJA110, SM8550-AB, 24 GiB RAM, UFS 4.0 1 TiB, Adreno 740. iOS 27.0.1 (24A446) skeleton derived from xigua/sheng/aston. No board object has run on PJA110 hardware; inherited sheng/aston observations are reference-board evidence only."
+
+[[area]]
+id = "configuration"
+status = "skeleton"
+components = []
+paths = ["board.toml", "feeds.toml", "configs/**", "dts/**", "package/**", "proprietary-files.txt"]
+inputs = ["UniXNU 5dc00d201496a1e7a72d1f5db23f041eb94ace1c, SM8550 97665e28578483082b674e8375a8fa65f4cf49cf (pinned via feeds.toml, inherited from xigua)."]
+configuration = ["board.name=pja110, kit=sheng, os_profile=ios-27.0.1-24A446, kernel.defconfig=pja110_ios27_defconfig.", "24 GiB RAM target: dram_size=0x600000000; owned_memory_size and final /memory/reg pending live ABL FDT (docs/ram-24gb-target.md)."]
+procedure = ["Host-side review only: parse board.toml/defconfig/dts, check key fields against the hardware facts in README. Do not flash or write any block until the on-phone GPT and firmware are confirmed."]
+findings = ["Touch S3910, dual MXM1120 hall, SC8517/SC2201/TPS6128xD charger chain, BQ27541 gauge and luxun LRA haptics parameters are extracted from the stock oplus dtsi [06d].", "WCN7850, WCD938x + 2x tfa98xx, SN110T NFC, kookong IR and the 4-lane camera/OIS map are bring-up facts [06a]; device-tree nodes pending stock kalama dtsi recheck."]
+completion = ["All skeleton TOML files parse; every hardware fact is tagged by source; pending real-device items are listed in README."]
+limits = ["No local.toml/unixnu.lock, no UEFI source tree, no macOS kernel compile and no device boot have been performed in this skeleton."]
+next_action = ["Stage the Mu-Silicium pja110Pkg UEFI and wire the 24gb memory-map target; pull and pin phone firmware; dump the on-phone GPT before carving the unixnu partition."]
+
+[[area.evidence]]
+kind = "source"
+reference = "board.toml"
+result = "Board configuration, hardware facts and source tags described in this section."
+
+[[area.evidence]]
+kind = "source"
+reference = "repos/oneplus-oss-pja110/mirror/sm8550_b_16.0.0_ace_2_pro/kernel_platform/qcom/proprietary/devicetree/oplus/tp/xigua-oplus-tp-22851.dtsi"
+result = "S3910 SPI SE4 @19 MHz, IRQ gpio25, reset gpio24, AVDD gpio10, fw AA536, 16x36, panel coords 19840x44352; dual MXM1120 hall up@0x0D/irq14 down@0x0C/irq17 (SE9)."
+
+[[area.evidence]]
+kind = "source"
+reference = "repos/oneplus-oss-pja110/mirror/sm8550_b_16.0.0_ace_2_pro/kernel_platform/qcom/proprietary/devicetree/oplus/oplus_chg/oplus-chg-22851.dtsi"
+result = "SC8517 master SE12 @0x69 irq gpio9, SC2201 SE5 @0x72 en gpio66 int gpio18, TPS6128xD hub i2c2 @0x75, BQ27541 SE8 @0x55; pm8550b luxun LRA haptics (lra-period 7692 us, vmax 1720 mV)."

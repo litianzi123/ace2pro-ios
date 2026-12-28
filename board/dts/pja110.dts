@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: BSD-3-Clause
+// PJA110 (OnePlus Ace 2 Pro, SM8550-AB) hardware description for XNU's ADT.
+// Skeleton derived from xigua dts/aston.dts and UniXNU-sheng dts/sheng.dts.
+//
+// Nodes and parameters below are placeholders extracted from the stock oplus
+// dtsi (repos/oneplus-oss-pja110/mirror/sm8550_b_16.0.0_ace_2_pro/). Anything
+// not present in that mirror is marked [U] and pending the stock kalama common
+// dtsi / on-phone recheck. The boot image carries the firmware DTB; this
+// device tree is the ADT sidecar.
+/dts-v1/;
+/include/ "sm8550.dtsi"
+
+/ {
+    model = "OnePlus Ace 2 Pro PJA110";
+    compatible = "oneplus,pja110", "qcom,sm8550";
+
+    // WCN7850 (kiwi), PCIe 0000:01:00.0 + UART. WifiProbe owns the PCIe
+    // resources and fills local-mac-address at runtime. [06a]
+    wlan {
+        compatible = "qcom,wcn7850";
+        unixnu,adt-name = "wlan";
+        status = "okay";
+    };
+
+    bluetooth {
+        device_type = "bluetooth";
+        compatible = "qcom,wcn7850-bt";
+        unixnu,adt-name = "bluetooth";
+        transport-encoding = <1>;
+        // UART HCI link; speed pending on-phone recheck. [U]
+        transport-speed = <3200000>;
+        status = "okay";
+    };
+
+    // [U] Placeholder RAM node. 24 GiB total; the live ABL FDT /memory/reg
+    // node overrides this at runtime (see docs/ram-24gb-target.md). The reg
+    // below keeps the reference 2 GiB window only so the ADT builds.
+    memory@80000000 {
+        device_type = "memory";
+        reg = <0 0x80000000 0 0x80000000>;
+    };
+
+    reserved-memory {
+        #address-cells = <2>;
+        #size-cells = <2>;
+        ranges;
+        // Mu-Silicium "Display Reserved" hand-off window (same as sheng/aston).
+        splash_region: framebuffer@b8000000 {
+            label = "cont_splash_region";
+            reg = <0 0xb8000000 0 0x2b00000>;
+            no-map;
+        };
+    };
+};
+
+// SM8550 topology, same as the reference: cpu0-2 Cortex-A510 (E),
+// cpu3-4 A715, cpu5-6 A710, cpu7 X3. [ref]
+&cpu0 { unixnu,cluster-type = "E"; };
+&cpu1 { unixnu,cluster-type = "E"; };
+&cpu2 { unixnu,cluster-type = "E"; };
+&cpu3 { unixnu,cluster-type = "P"; };
+&cpu4 { unixnu,cluster-type = "P"; };
+&cpu5 { unixnu,cluster-type = "P"; };
+&cpu6 { unixnu,cluster-type = "P"; };
+&cpu7 { unixnu,cluster-type = "P"; };
+
+&ufs { status = "okay"; };
+&ufsphy { status = "okay"; };
+&gpu { status = "okay"; };
+&gmu { status = "okay"; };
+&gpu_smmu { status = "okay"; };
+
+// -----------------------------------------------------------------------------
+// Touch: Synaptics S3910 TouchComm v2, SPI QUP1 SE4 @19 MHz.
+// Parameters extracted from tp/xigua-oplus-tp-22851.dtsi [06d]:
+//   IRQ   tlmm gpio25 (0x2008)
+//   reset tlmm gpio24
+//   AVDD  tlmm gpio10, VDD L4B 1.8 V
+//   fw    AA536, tx-rx 16x36, panel coords 19840x44352, display 1240x2772
+// The S3910 node is wired to the actual SE4 SPI controller in the stock dtsi;
+// this skeleton keeps the parameters as comments until the touch driver and
+// pin group are staged for pja110.
+//
+// &qupv3_se4_spi {
+//     status = "ok";
+//     synaptics_tcm@0 {
+//         compatible = "synaptics-s3910";
+//         reg = <0x0>;
+//         chip-name = "S3910";
+//         spi-max-frequency = <19000000>;
+//         interrupt-parent = <&tlmm>;
+//         interrupts = <25 0x2008>;
+//         enable2v8_gpio = <&tlmm 10 0x1>;
+//         vcc_1v8-supply = <&L4B>;
+//         irq-gpio = <&tlmm 25 0x2008>;
+//         reset-gpio = <&tlmm 24 0x1>;
+//         touchpanel,tx-rx-num = <16 36>;
+//         touchpanel,panel-coords = <19840 44352>;
+//         touchpanel,display-coords = <1240 2772>;
+//         firmware_name = "AA536";
+//     };
+// };
+
+// -----------------------------------------------------------------------------
+// Peripheral placeholders (node/address pending stock kalama dtsi recheck). [U]
+//   Hall     dual MXM1120: up @0x0D irq gpio14, down @0x0C irq gpio17 (SE9)
+//   Charger  SC8517 master SE12 @0x69 irq gpio9; SC2201 SE5 @0x72;
+//            TPS6128xD hub i2c2 @0x75
+//   Gauge    BQ27541 SE8 @0x55
+//   Audio    WCD938x + 2x tfa98xx @0x34/@0x35 (SE6), reset gpio50/173
+//   Haptics  luxun LRA on pm8550b hv-haptics (lra-period 7692 us, vmax 1720 mV)
+//   NFC      ST SN110T
+//   IR       kookong SPI SE11
+//   Cameras  main csiphy2 / ultrawide csiphy4 / tele csiphy3 / front csiphy1;
+//            OIS bu63169

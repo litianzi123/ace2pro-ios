@@ -1,0 +1,17 @@
+# Firmware paths and SHA-256 digests for scripts/extract-files.py.
+# Files are written under .cache/firmware/.
+# Format: path|sha256. Prefix a path with - for an optional file.
+#
+# PJA110 (OnePlus Ace 2 Pro). No vendor firmware is staged by extract-files.py
+# in this skeleton. The following are expected on the phone and to be pulled
+# and pinned on the first firmware pass (all [U], pending real device):
+#
+#   Touch S3910 firmware AA536 (kept in the controller's own flash; the
+#   reference Novatek image is not used).
+#   GPU   Adreno 740 ZAP shader signed by OnePlus (/vendor/firmware/a740_zap.*);
+#         GMU and SQE images are the reference kalama pins until pulled.
+#   WCN7850 Wi-Fi/BT firmware and board data (staged from the root image
+#         object "Wifi" on the reference board; not in this build).
+#
+# No digests are recorded yet: do not fetch or trust any firmware until the
+# on-phone source partition and version are confirmed.

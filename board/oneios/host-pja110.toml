@@ -1,0 +1,72 @@
+# Host profile draft for OneiOS on the OnePlus Ace 2 Pro (PJA110, Qualcomm
+# SM8550-AB / Snapdragon 8 Gen 2, Adreno 740). Not an Apple IPSW profile; a
+# record for the port docs. No code reads this file on its own — the source of
+# truth is the row in runtime/bridges/hw/host_device.rs (mirrored by
+# tools/oneios-tool/crates/oneios-phone/src/host.rs), see oneios/*.patch-note.md.
+#
+# Marks: [F] read on the phone / in a source, [I] inferred, [U] unknown until
+# a PJA110 session runs the bridge.
+
+[host]
+name = "oneplus-ace2-pro"
+label = "OnePlus Ace 2 Pro (PJA110, SM8550)"
+models = ["PJA110"]                  # [U] confirm ro.product.model prefix on the unit
+devices = []                         # [U] ro.product.device codename not yet read
+socs = ["SM8550"]                    # [F]
+platforms = ["kalama"]               # [F] board kalama / SM8550
+takeover = false                     # [U] off until an iKernel takeover boot is verified
+form = "bar"
+android_os = "[U] ColorOS / HydrogenOS version not read on this unit"
+kernel = "[U] GKI version pending on-phone read"
+root = "[U] pending"
+
+[cpu]
+# SM8550-AB, same die as the S23 (dm1q) reference: 1x Cortex-X3 + 2x A715 +
+# 2x A710 + 3x A510, all Arm implementer 0x41 (not Oryon). [I] from SM8550.
+topology = "x3-1 + a715-2 + a710-2 + a510-3"
+nvcpu_default = 8
+isa = "armv9.0"
+pac = true
+lse = true
+rcpc = true
+
+[memory]
+# [F] 24 GiB RAM. Usable size and swap are not measured on this unit yet.
+mem_total_gb = 24
+usable_gb = "[U] pending"
+swap_gb = "[U] pending"
+
+[gpu]
+# [F] Adreno 740 on kalama. KGSL/drm2kgsl path and card nodes pending on-phone.
+chip_name = "Adreno 740"
+kgsl_device = "/dev/kgsl-3d0"
+dri_device = "[U] /dev/dri/card0+renderD128 pending"
+backend = "auto"
+udmabuf = "[U] GKI udmabuf presence pending; SVM fallback if absent"
+
+[panel]
+# [F] AA536-P-3-A0001, 1240x2772, 120 Hz, DSC 1.1, cmd mode. Fallback only
+# where the panel mode cannot be read.
+native_resolution = "1240x2772"
+refresh_hz = 120
+fallback = "1240x2772@120"
+modes_hz = "[U] 120/... pending panel mode read"
+
+[input]
+# [F] Synaptics S3910 TouchComm v2, SPI QUP1 SE4 @19 MHz, IRQ gpio25 / reset
+# gpio24 / AVDD gpio10, fw AA536, 16x36. evdev name [U] on this unit.
+touch = "[U] S3910 evdev node name pending (SPI SE4, irq25/reset24/avdd10)"
+side_keys = "[U] gpio-keys / PMIC (never grab)"
+
+[peripherals]
+# [F] bring-up facts; bridge status pending a real boot.
+wifi_bt = "WCN7850 (kiwi), PCIe 0000:01:00.0 + UART [F]"
+audio = "WCD938x + 2x NXP tfa98xx @0x34/@0x35, I2C SE6, reset gpio50/173 [F]"
+charger = "SC8517 SE12 @0x69 irq gpio9 + SC2201 + TPS6128xD; gauge BQ27541 SE8 @0x55 [F]"
+vibrator = "luxun LRA on PM8550B hv-haptics [F]"
+camera = "main csiphy2 / ultrawide csiphy4 / tele csiphy3 / front csiphy1; OIS bu63169 [F]"
+# Not yet bridged: NFC ST SN110T, IR kookong SPI SE11, dual MXM1120 hall.
+
+[switch]
+stage = "/data/local/tmp/oneios"
+session_abi = 1

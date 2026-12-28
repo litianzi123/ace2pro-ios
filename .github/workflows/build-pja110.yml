@@ -1,0 +1,174 @@
+name: build-pja110
+
+# PJA110 (OnePlus Ace 2 Pro, SM8550) dts -> dtb and a first UniXNU kernel build attempt
+# on GitHub's hosted macOS runners (Xcode clang, sudo available).
+# Goal of this first version: always produce either artifacts (dtb / kernel) or full
+# step logs that say exactly where the build stops.
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        # xigua's package.yml note (2026-12-17): hosted arm64 macOS jobs were cancelled
+        # twice ("capacity constraints") while macos-26-intel picked jobs up at once.
+        description: "Hosted macOS label"
+        type: choice
+        options: [macos-26-intel, macos-26]
+        default: macos-26-intel
+      skip_kernel:
+        description: "Only run defconfig + dtc (skip unixnu fetch / build kernel)"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-pja110-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # UniXNU main as of 2026-12-28 (tested locally on Linux: defconfig/fetch ok, kernel blocked on toolchain).
+  UNIXNU_REF: 45d3308c932cc32ee3b604900ed4e347a4ba59d1
+
+jobs:
+  build:
+    runs-on: ${{ inputs.runner || 'macos-26-intel' }}
+    timeout-minutes: 350
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          path: repo
+
+      - name: Select Xcode
+        run: |
+          xcodebuild -version || true
+          if [ -d /Applications/Xcode_26.6.app/Contents/Developer ]; then
+            echo "DEVELOPER_DIR=/Applications/Xcode_26.6.app/Contents/Developer" >> "$GITHUB_ENV"
+          fi
+          echo "host $(uname -m), $(sysctl -n hw.ncpu) cpus, $(sw_vers -productVersion)"
+          xcrun --sdk iphoneos --show-sdk-version || true
+
+      - name: Checkout UniXNU
+        uses: actions/checkout@v4
+        with:
+          repository: UniXNU/UniXNU
+          ref: ${{ env.UNIXNU_REF }}
+          path: UniXNU
+          submodules: false
+
+      - name: UniXNU submodules
+        working-directory: UniXNU
+        run: |
+          git config --global core.sparseCheckoutCone false
+          ok=0
+          for attempt in 1 2 3; do
+            if git submodule update --init --recursive --jobs 4; then ok=1; break; fi
+            echo "::warning::submodule update attempt $attempt failed, retrying"
+            git submodule sync --recursive
+            sleep 15
+          done
+          git submodule status --recursive | head -40
+          [ "$ok" = 1 ]
+
+      - name: Apply xigua iOS-27 profile patches to UniXNU
+        run: |
+          cd UniXNU
+          for p in ../repo/xigua-unixnu-patches/*.patch; do
+            echo "== apply $p"
+            git apply --stat "$p" || true
+            git apply "$p" || echo "::warning::patch failed: $p"
+          done
+          ls profiles/os
+
+      - name: Homebrew tools
+        run: |
+          for attempt in 1 2 3; do
+            brew install dtc cmake ninja unifdef llvm lld bison pkgconf mtools && break
+            echo "::warning::brew install failed (attempt $attempt)"
+            sleep 30
+          done
+          HB=$(brew --prefix)
+          {
+            echo "$HB/opt/llvm/bin"
+            echo "$HB/opt/lld/bin"
+            echo "$HB/opt/bison/bin"
+          } >> "$GITHUB_PATH"
+          export PATH="$HB/opt/llvm/bin:$HB/opt/lld/bin:$HB/opt/bison/bin:$PATH"
+          for t in clang xcodebuild make git cmake ninja dtc unifdef; do
+            command -v "$t" || echo "::warning::missing tool: $t"
+          done
+
+      - name: Prepare board
+        run: |
+          cp -R repo/board board
+          echo "board scripts: $(ls board/scripts | wc -l) files"
+          echo "board patches: $(ls board/patches | tr '\n' ' ')"
+
+      - name: "Step 1: unixnu defconfig"
+        id: defconfig
+        continue-on-error: true
+        run: |
+          cd UniXNU
+          ./unixnu defconfig pja110_ios27_defconfig -D ../board 2>&1 | tee ../logs-01-defconfig.log
+          ./unixnu status --json > ../status.json 2> ../logs-01-status.err || true
+
+      - name: "Step 2: compile pja110.dts -> dtb"
+        id: dtc
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          DTSI_DIR=$(ls -d UniXNU/out/feeds/UniXNU-sm8550-common-*/dts 2>/dev/null | head -1)
+          echo "include dir: ${DTSI_DIR}" | tee artifacts/dtc.log
+          if [ -n "$DTSI_DIR" ]; then
+            dtc -I dts -O dtb -o artifacts/pja110.dtb -i "$DTSI_DIR" board/dts/pja110.dts 2>&1 | tee -a artifacts/dtc.log
+          else
+            dtc -I dts -O dtb -o artifacts/pja110.dtb board/dts/pja110.dts 2>&1 | tee -a artifacts/dtc.log
+          fi
+          ls -la artifacts/pja110.dtb && sha256sum artifacts/pja110.dtb | tee -a artifacts/dtc.log
+
+      - uses: actions/cache@v4
+        if: ${{ !inputs.skip_kernel }}
+        with:
+          path: UniXNU/out/feeds
+          key: unixnu-feeds-${{ env.UNIXNU_REF }}-${{ hashFiles('repo/board/feeds.toml') }}
+          restore-keys: |
+            unixnu-feeds-${{ env.UNIXNU_REF }}-
+
+      - name: "Step 3: unixnu fetch (Apple OSS feeds, ~800MB)"
+        id: fetch
+        if: ${{ !inputs.skip_kernel }}
+        continue-on-error: true
+        run: |
+          cd UniXNU
+          ./unixnu fetch -D ../board 2>&1 | tee ../logs-02-fetch.log
+          echo "feeds size: $(du -sh out/feeds 2>/dev/null || echo none)"
+
+      - name: "Step 4: unixnu build kernel"
+        id: kernel
+        if: ${{ !inputs.skip_kernel }}
+        continue-on-error: true
+        run: |
+          cd UniXNU
+          ./unixnu build kernel -D ../board --skip-prelink 2>&1 | tee ../logs-03-build-kernel.log
+
+      - name: Collect artifacts
+        if: always()
+        run: |
+          mkdir -p artifacts
+          cp logs-*.log status.json artifacts/ 2>/dev/null || true
+          OUT=$(ls -d UniXNU/out/pja110/ios-27.0.1-24A446/pja110_ios27 2>/dev/null || true)
+          echo "output dir: ${OUT:-none}" | tee artifacts/outputs.txt
+          if [ -n "$OUT" ]; then
+            find "$OUT" -maxdepth 4 -type f \( -name 'kernel.macho' -o -name '*.img' -o -name '*.dtb' -o -name 'vmlinux*' -o -name '*.log' \) -print -exec cp {} artifacts/ \; | tee -a artifacts/outputs.txt || true
+          fi
+          ls -la artifacts
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pja110-${{ github.run_number }}
+          path: artifacts
+          if-no-files-found: warn
+          retention-days: 30
