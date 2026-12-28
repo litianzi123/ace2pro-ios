@@ -4,19 +4,26 @@ name: build-pja110
 # on GitHub's hosted macOS runners (Xcode clang, sudo available).
 # Goal of this first version: always produce either artifacts (dtb / kernel) or full
 # step logs that say exactly where the build stops.
+#
+# Hosted macOS runners are capacity-constrained (2026-12-28: three macOS jobs sat queued
+# 15 min and were cancelled "not acquired by Runner of type hosted"). So the dts -> dtb
+# compile is also run as an independent ubuntu-latest job (dtb is the guaranteed artifact;
+# a Linux dtc compile of the same dts already succeeded locally on the vm).
 
 on:
   workflow_dispatch:
     inputs:
       runner:
-        # xigua's package.yml note (2026-12-17): hosted arm64 macOS jobs were cancelled
-        # twice ("capacity constraints") while macos-26-intel picked jobs up at once.
-        description: "Hosted macOS label"
+        description: "Hosted macOS label (macos-26-intel = x86_64 Xcode 26.6; macos-26/macos-latest = arm64 Xcode 26.6)"
         type: choice
-        options: [macos-26-intel, macos-26]
+        options: [macos-26-intel, macos-26, macos-latest]
         default: macos-26-intel
       skip_kernel:
         description: "Only run defconfig + dtc (skip unixnu fetch / build kernel)"
+        type: boolean
+        default: false
+      skip_dtb_job:
+        description: "Skip the ubuntu-latest dtb job"
         type: boolean
         default: false
 
@@ -24,14 +31,62 @@ permissions:
   contents: read
 
 concurrency:
-  group: build-pja110-${{ github.ref }}
+  # Per-run group: several dispatches (intel + arm64) may queue in parallel to raise the
+  # chance that one of them is acquired by a hosted runner.
+  group: build-pja110-${{ github.run_id }}
   cancel-in-progress: false
 
 env:
   # UniXNU main as of 2026-12-28 (tested locally on Linux: defconfig/fetch ok, kernel blocked on toolchain).
   UNIXNU_REF: 45d3308c932cc32ee3b604900ed4e347a4ba59d1
+  # UniXNU-sm8550-common pin from board/feeds.toml (provides dts/sm8550.dtsi).
+  SM8550_COMMON_REF: 97665e28578483082b674e8375a8fa65f4cf49cf
 
 jobs:
+  dtb:
+    if: ${{ !inputs.skip_dtb_job }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout this repository
+        uses: actions/checkout@v4
+        with:
+          path: repo
+      - name: Install dtc
+        run: |
+          if ! command -v dtc >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq device-tree-compiler
+          fi
+          dtc --version
+      - name: Fetch UniXNU-sm8550-common (dts/sm8550.dtsi)
+        run: |
+          mkdir -p sm8550-common
+          cd sm8550-common
+          git init -q
+          git remote add origin https://github.com/UniXNU/UniXNU-sm8550-common.git
+          ok=0
+          for attempt in 1 2 3; do
+            if git fetch -q --depth 1 origin "$SM8550_COMMON_REF" && git checkout -q FETCH_HEAD; then ok=1; break; fi
+            sleep 10
+          done
+          [ "$ok" = 1 ]
+          ls -la dts
+      - name: Compile pja110.dts -> dtb
+        continue-on-error: true
+        run: |
+          mkdir -p artifacts
+          dtc -I dts -O dtb -o artifacts/pja110.dtb -i sm8550-common/dts repo/board/dts/pja110.dts 2>&1 | tee artifacts/dtc.log
+          ls -la artifacts/pja110.dtb && sha256sum artifacts/pja110.dtb | tee -a artifacts/dtc.log
+          dtc -I dtb -O dts artifacts/pja110.dtb > artifacts/pja110.decompiled.dts 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pja110-dtb
+          path: artifacts
+          if-no-files-found: warn
+          retention-days: 30
+
   build:
     runs-on: ${{ inputs.runner || 'macos-26-intel' }}
     timeout-minutes: 350
@@ -49,6 +104,11 @@ jobs:
           fi
           echo "host $(uname -m), $(sysctl -n hw.ncpu) cpus, $(sw_vers -productVersion)"
           xcrun --sdk iphoneos --show-sdk-version || true
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
       - name: Checkout UniXNU
         uses: actions/checkout@v4
